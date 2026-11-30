@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Magles · AI council</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24'%3E%3Ccircle r='11' fill='%2314171c' stroke='%23d9b56c'/%3E%3Cpath d='M0,-7 C.6,-2 2,-.6 7,0 C2,.6 .6,2 0,7 C-.6,2 -2,.6 -7,0 C-2,-.6 -.6,-2 0,-7Z' fill='%23d9b56c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/css/app.css">
+<script>
+  // set light/dark before first paint (no flash); main.js keeps it in sync
+  const m = localStorage.getItem("llmc-mode") || "system";
+  document.documentElement.dataset.mode = m === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : m;
+</script>
+</head>
+<body>
+<!-- shared SVG gradients (filled in by main.js) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="sharedDefs"></defs></svg>
+
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><path d="M0,-7 C.6,-2 2,-.6 7,0 C2,.6 .6,2 0,7 C-.6,2 -2,.6 -7,0 C-2,-.6 -.6,-2 0,-7Z" fill="#d9b56c"/></svg>
+    Magles <small>your AI council</small>
+  </div>
+  <nav class="nav" aria-label="Views">
+    <button data-view="council" class="on"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13a7 4 0 0 0 14 0"/><circle cx="6" cy="7" r="2"/><circle cx="10" cy="5.5" r="2"/><circle cx="14" cy="7" r="2"/></svg>Council</button>
+    <button data-view="history"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7"/><path d="M3 3.5v3h3"/><path d="M10 6.5V10l2.5 1.5"/></svg>History</button>
+    <button data-view="usage"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 16V9M8 16V5M12 16v-5M16 16V7"/></svg>Usage</button>
+  </nav>
+  <div class="providers" id="providers"></div>
+  <button class="icon-btn" id="modeBtn" title="Appearance"></button>
+  <button class="icon-btn" id="refresh" title="Re-check sign-in and refresh model lists">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>
+  </button>
+</header>
+
+<div id="councilView" class="layout">
+  <main>
+    <div class="chamber" id="chamberWrap" data-theme="walnut">
+      <div class="chamber-caption"><div class="name" id="capName"></div><div class="sub" id="capSub"></div></div>
+      <div id="chamber"></div>
+      <div id="addPicker" class="panel popover hidden"></div>
+    </div>
+
+    <section class="panel composer">
+      <label class="sr-only" for="question">Your question</label>
+      <textarea id="question" placeholder="Put a question to the council…"></textarea>
+      <div class="composer-bar">
+        <div class="summary" id="summary"></div>
+        <button class="link-btn" id="editMembers" style="display:none">Edit members</button>
+        <button class="btn-convene" id="convene">Convene <kbd>Ctrl ↵</kbd></button>
+      </div>
+    </section>
+
+    <section class="results" id="results"></section>
+  </main>
+  <aside class="side" id="panel"></aside>
+</div>
+
+<div id="historyView" class="history hidden"></div>
+<div id="usageView" class="usage hidden"></div>
+
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

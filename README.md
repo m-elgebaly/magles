@@ -15,9 +15,7 @@ Compare their answers, ask the Chair for a verdict, or have the council debate o
 ![No build step](https://img.shields.io/badge/front%20end-no%20build%20step-d9b56c)
 ![Local only](https://img.shields.io/badge/runs-127.0.0.1%20only-555)
 
-**Demo reel** · Instagram (coming soon) · YouTube (coming soon)
-
-<!-- When the reel is live, replace the labels above with [Instagram](INSTAGRAM_REEL_URL) and [YouTube](YOUTUBE_VIDEO_URL). -->
+**Demo reel** · [Instagram](https://www.instagram.com/share/EL6JjXcyi) · [YouTube](https://youtube.com/shorts/1qittqO519w?si=JyrxUWBzX9AR5Q3b)
 
 <img src="docs/council.png" alt="The Magles council chamber with members seated around a 3D table" width="900">
 

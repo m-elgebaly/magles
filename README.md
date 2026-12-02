@@ -1,10 +1,11 @@
 <div align="center">
 
-# ✦ Magles
+# ✦ Magles · مجلس
 
-**An AI council at your own table.**
-Put one question to Claude, ChatGPT and Gemini at once, using the subscriptions you already pay for,
-and let them answer, debate, or vote on each other's answers.
+**One question. A whole council.**
+
+Ask Claude, ChatGPT, and Gemini using the subscriptions you already have.
+Compare their answers, ask the Chair for a verdict, or have the council debate or vote.
 
 *Magles (مجلس) means "council" in Arabic.*
 
@@ -13,6 +14,10 @@ and let them answer, debate, or vote on each other's answers.
 ![Three.js](https://img.shields.io/badge/Three.js-3D%20chamber-000000?logo=threedotjs&logoColor=white)
 ![No build step](https://img.shields.io/badge/front%20end-no%20build%20step-d9b56c)
 ![Local only](https://img.shields.io/badge/runs-127.0.0.1%20only-555)
+
+**Demo reel** · Instagram (coming soon) · YouTube (coming soon)
+
+<!-- When the reel is live, replace the labels above with [Instagram](INSTAGRAM_REEL_URL) and [YouTube](YOUTUBE_VIDEO_URL). -->
 
 <img src="docs/council.png" alt="The Magles council chamber with members seated around a 3D table" width="900">
 

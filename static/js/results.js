@@ -7,6 +7,7 @@ const ICON = {
   warn: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3.2M8 11.6v.1" stroke-linecap="round"/></svg>`,
   info: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.3v4M8 5v.1" stroke-linecap="round"/></svg>`,
   err: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.2"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke-linecap="round"/></svg>`,
+  web: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c-2.2 2.3-2.2 10.1 0 12.4M8 1.8c2.2 2.3 2.2 10.1 0 12.4"/></svg>`,
   split: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 14V8M8 8L3.5 3.5M8 8l4.5-4.5M3.5 3.5v3M3.5 3.5h3M12.5 3.5v3M12.5 3.5h-3"/></svg>`,
 };
 
@@ -17,6 +18,24 @@ export function pendingCard(m) {
   </article>`);
 }
 
+// Web search: what the switch was and which lookups the model really made (read from the CLI's events).
+const lookupText = (w) => (w.kind === "search" ? `search “${w.query}”` : `opened ${w.url}`);
+function webBadge(r) {
+  const used = r.web_used || [];
+  if (!used.length) return "";
+  const n = used.filter((w) => w.kind === "search").length, opened = used.length - n;
+  const label = [n ? `${n} search${n > 1 ? "es" : ""}` : "", opened ? `${opened} page${opened > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
+  const off = r.web_search === false;  // only Gemini can do this: its web tools can't be switched off
+  const tip = [off ? "Searched even though Web search was off." : "Used the web:", ...used.map(lookupText)].join("\n");
+  return `<span class="badge ${off ? "warn" : "web"}" title="${esc(tip)}">${ICON.web} ${label}</span>`;
+}
+function webRow(r) {
+  if (r.web_search === undefined) return null;  // saved before this feature existed
+  const used = r.web_used || [];
+  if (used.length) return ["Web search", `${r.web_search ? "" : "switch was off, but "}used: ${used.map(lookupText).join(" · ")}`];
+  return ["Web search", r.web_search ? "on, but this answer didn't use it" : "off"];
+}
+
 function detailsTable(m, r, check) {
   const t = r.tokens || {};
   const rows = [
@@ -25,6 +44,7 @@ function detailsTable(m, r, check) {
     ["Check", check.note],
     r.models_used?.filter((x) => x !== r.reported_model).length ? ["Side calls by the CLI", r.models_used.filter((x) => x !== r.reported_model).join(", ")] : null,
     ["Tokens", `in ${fmt(t.input)} (cached ${fmt(t.cached)}${t.cache_write ? `, cache write ${fmt(t.cache_write)}` : ""}) · out ${fmt(t.output)} · thinking ${fmt(t.thinking)} · total ${fmt(t.total)}`],
+    webRow(r),
     ["Time", `${r.duration_s ?? "?"} s`],
     r.cost_usd ? ["API-price estimate", `≈ $${r.cost_usd.toFixed(4)} (your plan isn't billed this; it's for comparison)`] : null,
     r.limits?.length ? ["Plan usage", r.limits.map((l) => `${l.name} ${l.used_percent ?? "?"}%${l.resets_at ? `, resets ${resetText(l.resets_at)}` : ""}`).join(" · ")] : null,
@@ -45,7 +65,7 @@ export function answerCard(m, r, opts = {}) {
   const card = el(`<article class="panel answer" style="--accent: var(--${m.provider})" data-member="${m.id}">
     <div class="answer-head">${avatar(m.provider)}
       <div class="who"><b>${opts.label ? `<span class="letter">${opts.label}</span>` : ""}${esc(m.name)}</b><span title="Model reported by the provider">${esc(r.reported_model || m.model)}${r.reported_effort ? ` · ${esc(r.reported_effort)}` : ""}</span></div>
-      ${opts.tag || ""}${badge}
+      ${opts.tag || ""}${webBadge(r)}${badge}
     </div>
     ${opts.quote ? `<blockquote class="quote">${esc(opts.quote)}</blockquote>` : ""}
     ${r.ok && check.state === "mismatch" ? `<div class="notice warn">${ICON.warn}<div><b>Not the model you picked.</b> ${esc(check.note)}</div></div>` : ""}
@@ -102,7 +122,7 @@ export function verdictCard(o, r, members, kicker = null) {
   const footer = `<div class="answer-foot">
       <span class="tok">Chair: <b>${esc(r.reported_model || o.model)}</b></span>
       <span class="tok">in <b>${compact(r.tokens?.input)}</b></span><span class="tok">out <b>${compact(r.tokens?.output)}</b></span>
-      <span class="tok">${r.duration_s ?? "?"}s</span>
+      <span class="tok">${r.duration_s ?? "?"}s</span>${webBadge(r)}
       ${check.state === "mismatch" ? `<span class="badge warn" title="${esc(check.note)}">${ICON.warn} different model</span>` : ""}
     </div>`;
   if (!r.ok) {
@@ -172,7 +192,7 @@ function voteFinalCard(o, r, run) {
       ${used ? `<div><h4>${ICON.check} Built mostly from</h4><div class="stances">${used}</div></div>` : ""}
     </div>
     <div class="answer-foot"><span class="tok">Chair: <b>${esc(r.reported_model || o.model)}</b></span><span class="tok">in <b>${compact(r.tokens?.input)}</b></span>
-      <span class="tok">out <b>${compact(r.tokens?.output)}</b></span><span class="tok">${r.duration_s ?? "?"}s</span></div>
+      <span class="tok">out <b>${compact(r.tokens?.output)}</b></span><span class="tok">${r.duration_s ?? "?"}s</span>${webBadge(r)}</div>
   </article>`);
 }
 

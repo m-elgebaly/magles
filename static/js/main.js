@@ -70,6 +70,7 @@ function openAppearance() {
     if (!e.target.closest(".appearance") && !e.target.closest("#modeBtn")) { menu.remove(); document.removeEventListener("click", close); }
   }), 0);
 }
+$("webSearch").onchange = (e) => { state.settings.web_search = e.target.checked; save(); };
 $("modeBtn").onclick = openAppearance;
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 let chamber = null;
@@ -255,6 +256,7 @@ subscribe((what) => {
 // ---------- boot ----------
 (async () => {
   state.settings = await api("/api/settings");
+  $("webSearch").checked = !!state.settings.web_search;
   await makeChamber();
   if (migrateNames()) save();
   renderProviders(); renderPanel($("panel")); renderCouncil();

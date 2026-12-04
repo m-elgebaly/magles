@@ -144,6 +144,7 @@ def _default_settings() -> dict:
         # Model ids you typed yourself, offered in the model list from then on.
         "extra_models": {pid: [] for pid in PROVIDERS},
         "personas": [],
+        "web_search": False,  # let every model look things up online (see runner.py)
     }
 
 
@@ -167,6 +168,7 @@ def load_settings() -> dict:
             if pid in PROVIDERS:
                 s["extra_models"][pid] = list(models)
         s["personas"] = clean_personas(saved.get("personas"))
+        s["web_search"] = bool(saved.get("web_search"))
     return s
 
 

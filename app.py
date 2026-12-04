@@ -43,7 +43,12 @@ async def local_only(request: Request, call_next):
         return JSONResponse({"error": "forbidden host"}, status_code=403)
     if request.method not in ("GET", "HEAD") and request.headers.get("x-llmc") != "1":
         return JSONResponse({"error": "missing x-llmc header"}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    # Make the browser re-check the page and its scripts on every load (a cheap ETag check on
+    # localhost); otherwise it can keep running an old copy of a JS module after an update.
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 class Target(BaseModel):
@@ -192,6 +197,8 @@ def put_settings(settings: dict):
             current["extra_models"][pid] = sorted({str(m).strip() for m in models if str(m).strip()})
     if isinstance(settings.get("personas"), list):
         current["personas"] = clean_personas(settings["personas"])
+    if "web_search" in settings:
+        current["web_search"] = bool(settings["web_search"])
     save_settings(current)
     return current
 

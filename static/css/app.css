@@ -133,6 +133,11 @@ button { cursor: pointer; }
   background: var(--btn-grad); color: var(--btn-ink); box-shadow: 0 6px 20px var(--btn-glow); display: flex; align-items: center; gap: 8px; }
 .btn-convene:disabled { filter: grayscale(.6); opacity: .6; cursor: default; }
 .btn-convene kbd { font: 11px var(--sans); opacity: .65; }
+/* Web search switch, next to Convene (the switch itself is the shared .switch below) */
+.web-switch { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; flex: none; }
+.web-switch + .btn-convene { margin-left: 0; }
+.web-switch:has(input:checked) { color: var(--text); }
+.web-switch input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
 .btn { border: 1px solid var(--line-2); background: var(--panel); border-radius: 8px; padding: 6px 12px; font-size: 13px; color: var(--text); }
 .btn:hover { border-color: var(--gold); }
 .btn.primary { background: var(--btn-grad); border-color: transparent; color: var(--btn-ink); }
@@ -553,3 +558,7 @@ blockquote.quote { margin: 4px 14px 2px; padding: 6px 10px; border-left: 3px sol
   .lb-row { grid-template-columns: 18px 28px 1fr 70px; }
   .lb-row .lb-bar { grid-column: 2 / -1; }
 }
+
+.badge.web { color: var(--text); border-color: var(--accent, var(--line-2)); cursor: help; }
+.md a { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; word-break: break-word; }
+.md a:hover { color: var(--text); }

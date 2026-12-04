@@ -169,8 +169,19 @@ export function markdown(src) {
     blocks.push(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`);
     return `\u0000${blocks.length - 1}\u0000`;
   });
-  const inline = (s) => s.replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  // Links: [text](https://…) and bare https://… addresses. The text is already HTML-escaped, so a
+  // URL can't break out of the href; only http(s) is linked. Links are parked in placeholders so
+  // the bold/italic rules below can't touch the URLs.
+  const inline = (s) => {
+    const links = [];
+    const park = (html) => `\u0001${links.push(html) - 1}\u0001`;
+    const a = (url, label) => park(`<a href="${url}" title="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    return s.replace(/`([^`]+)`/g, (_, code) => park(`<code>${code}</code>`))
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => a(url, label))
+      .replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?)'*])/g, (_, pre, url) => pre + a(url, url))
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+      .replace(/\u0001(\d+)\u0001/g, (_, i) => links[i]);
+  };
   const out = [];
   for (const chunk of text.split(/\n{2,}/)) {
     const lines = chunk.split("\n");

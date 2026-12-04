@@ -4,6 +4,8 @@ Every result has:
   model / effort                   what you asked for
   reported_model / reported_effort what the provider says it actually used (None = not reported)
   limits                           plan usage the provider reported, e.g. [{name, used_percent, resets_at}]
+  web_search                       whether the Web search switch was on for this call
+  web_used                         lookups the model really made: [{kind: search|open, query|url}]
   tokens                           input (cached included), cached, cache_write, output, thinking, total
 """
 import asyncio
@@ -19,7 +21,7 @@ import tomllib
 from pathlib import Path
 
 from auth import find_binary
-from config import EFFORTS, PROVIDERS, RUN_TIMEOUT_S, clean_env
+from config import EFFORTS, PROVIDERS, RUN_TIMEOUT_S, clean_env, load_settings
 
 _SAFE_MODEL = re.compile(r"^[A-Za-z0-9][\w.\-:\[\]/]*$")
 _ALLOWED_EFFORTS = set(EFFORTS) | {"ultra", "minimal", "none"}
@@ -48,26 +50,62 @@ def _window_name(minutes) -> str:
     return f"{round(minutes / 1440)}-day" if minutes >= 1440 else f"{round(minutes / 60)}-hour"
 
 
+# ---------- web search ----------
+# The "Web search" switch (settings.web_search) applies to every call. Each parser returns
+# "web_used": [{"kind": "search"|"open", "query"|"url": ...}], one entry per lookup the model
+# actually made, read from the CLI's own tool-call events.
+
+def web_search_enabled() -> bool:
+    try:
+        return bool(load_settings().get("web_search"))
+    except Exception:
+        return False
+
+
+# agy (Gemini) can't switch its web tools off: --settings deny rules and toolPermission "strict"
+# are both ignored for search_web (checked with agy in Dec 2026). So when the switch is off we
+# ask it not to, and the answer card flags it if it searched anyway.
+GEMINI_NO_WEB = ("Web access is turned off for this conversation: do not call search_web, "
+                 "read_url_content or any browser or other tool. Answer only from your own knowledge, "
+                 "and say so if you can't be sure something is current.")
+
+_GEMINI_WEB_TOOLS = {"search_web", "read_url_content", "open_browser_url", "read_browser_page",
+                     "browser_subagent"}
+
+
+def _lookup(kind: str, value) -> dict:
+    key = "query" if kind == "search" else "url"
+    return {"kind": kind, key: str(value or "")[:300]}
+
+
 # ---------- Claude ----------
 
-def _claude_cmd(bin_, model, effort, system_prompt, message, workdir):
+def _claude_cmd(bin_, model, effort, system_prompt, message, workdir, web=False):
     sp_file = Path(workdir) / "system_prompt.md"
     sp_file.write_text(system_prompt, encoding="utf-8")
     argv = [bin_, "-p", "--output-format", "stream-json", "--verbose", "--model", model,
             "--system-prompt-file", str(sp_file),
-            "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+            "--tools", "WebSearch,WebFetch" if web else "", "--strict-mcp-config", "--disable-slash-commands",
             "--setting-sources", "", "--no-session-persistence", "--permission-prompts", "none"]
+    if web:  # listing the tools isn't enough in -p mode: without this they are denied at call time
+        argv += ["--allowedTools", "WebSearch,WebFetch"]
     if effort:
         argv += ["--effort", effort]
     return argv, message, "replaced"
 
 
 def _claude_parse(stdout, stderr, rc, model, effort):
-    init, final, limits = {}, None, []
+    init, final, limits, web_used = {}, None, [], []
     for ev in _json_lines(stdout):
         t = ev.get("type")
         if t == "system" and ev.get("subtype") == "init":
             init = ev
+        elif t == "assistant":
+            for block in (ev.get("message") or {}).get("content") or []:
+                if block.get("type") == "tool_use" and block.get("name") in ("WebSearch", "WebFetch"):
+                    inp = block.get("input") or {}
+                    web_used.append(_lookup("search", inp.get("query")) if block["name"] == "WebSearch"
+                                    else _lookup("open", inp.get("url")))
         elif t == "rate_limit_event":
             windows = (ev.get("rate_limit_info") or {}).get("unifiedWindows") or {}
             limits = [{"name": name.replace("_", "-").replace("five", "5").replace("seven", "7"),
@@ -95,7 +133,8 @@ def _claude_parse(stdout, stderr, rc, model, effort):
     return {"text": "" if err else final.get("result", ""), "error": err, "tokens": tokens,
             "reported_model": init.get("model") or (next(iter(mu)) if mu else None),
             "reported_effort": init.get("effort"),  # Claude Code doesn't report effort today
-            "models_used": list(mu), "limits": limits, "cost_usd": final.get("total_cost_usd")}
+            "models_used": list(mu), "limits": limits, "cost_usd": final.get("total_cost_usd"),
+            "web_used": web_used}
 
 
 # ---------- Codex ----------
@@ -118,7 +157,7 @@ def _codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 
 
-def _codex_cmd(bin_, model, effort, system_prompt, message, workdir):
+def _codex_cmd(bin_, model, effort, system_prompt, message, workdir, web=False):
     sp_file = Path(workdir) / "system_prompt.md"
     sp_file.write_text(system_prompt, encoding="utf-8")
     # Not --ephemeral: the saved session is the only place Codex records the model/effort it
@@ -127,6 +166,8 @@ def _codex_cmd(bin_, model, effort, system_prompt, message, workdir):
             "-m", model, "-c", f"model_instructions_file={json.dumps(str(sp_file))}"]
     if effort:
         argv += ["-c", f'model_reasoning_effort="{effort}"']
+    # set both ways: Codex's own default may be cached search, which would leak in when "off"
+    argv += ["-c", 'web_search="live"' if web else 'web_search="disabled"']
     for feat in PROVIDERS["codex"]["disable_features"]:
         argv += ["--disable", feat]
     argv += _codex_mcp_off() + ["-"]  # "-" = read the prompt from stdin
@@ -172,7 +213,7 @@ def _codex_error_text(raw):
 
 
 def _codex_parse(stdout, stderr, rc, model, effort):
-    text, err, thread_id = "", None, None
+    text, err, thread_id, web_used = "", None, None, []
     totals = {"input": 0, "cached": 0, "cache_write": 0, "output": 0, "thinking": 0}
     for ev in _json_lines(stdout):
         t = ev.get("type")
@@ -181,6 +222,12 @@ def _codex_parse(stdout, stderr, rc, model, effort):
             thread_id = ev.get("thread_id")
         elif t == "item.completed" and item.get("type") == "agent_message":
             text = item.get("text", "")
+        elif t == "item.completed" and item.get("type") == "web_search":
+            action = item.get("action") or {}
+            if action.get("url"):  # open_page / find_in_page
+                web_used.append(_lookup("open", action["url"]))
+            elif action.get("query") or item.get("query"):
+                web_used.append(_lookup("search", action.get("query") or item.get("query")))
         elif t == "turn.completed":
             u = ev.get("usage") or {}
             totals["input"] += u.get("input_tokens", 0)
@@ -195,7 +242,8 @@ def _codex_parse(stdout, stderr, rc, model, effort):
     if rc != 0 and not err:
         err = stderr.strip()[-500:] or f"codex exited with {rc}"
     result = {"text": text, "error": err, "tokens": _tokens(**totals), "models_used": [],
-              "cost_usd": None, "reported_model": None, "reported_effort": None, "limits": []}
+              "cost_usd": None, "reported_model": None, "reported_effort": None, "limits": [],
+              "web_used": web_used}
     if thread_id and re.fullmatch(r"[0-9a-fA-F-]{36}", thread_id):
         try:
             result.update(_codex_session(thread_id))
@@ -206,23 +254,33 @@ def _codex_parse(stdout, stderr, rc, model, effort):
 
 # ---------- Gemini (Antigravity CLI) ----------
 
-def _gemini_cmd(bin_, model, effort, system_prompt, message, workdir):
+def _gemini_cmd(bin_, model, effort, system_prompt, message, workdir, web=False):
     # agy puts the effort in the model name (gemini-4-neon-high) and rejects --effort for those,
     # so the app shows base model + effort and joins them back here.
     if effort and not model.endswith(f"-{effort}"):
         model = f"{model}-{effort}"
     # agy has no system-prompt flag, so the system prompt is put in front of the message.
-    prompt = f"{system_prompt}\n\n---\n\n{message}" if system_prompt.strip() else message
+    preamble = "\n\n".join(p for p in (system_prompt.strip(), "" if web else GEMINI_NO_WEB) if p)
+    prompt = f"{preamble}\n\n---\n\n{message}" if preamble else message
     argv = [bin_, "-p", prompt, "--output-format", "stream-json", "--model", model,
             "--print-timeout", f"{RUN_TIMEOUT_S}s", "--disable-slash-commands"]
     return argv, None, "prepended"
 
 
 def _gemini_parse(stdout, stderr, rc, model, effort):
-    init, final = {}, None
+    init, final, web_used = {}, None, []
     for ev in _json_lines(stdout):
         if "init" in ev or ev.get("type") == "init":
             init = ev.get("init") or ev
+        step = ev.get("step_update") or {}
+        if step.get("step_type") == "tool" and step.get("state") == "DONE" \
+                and step.get("tool_name") in _GEMINI_WEB_TOOLS:
+            params = (step.get("tool_info") or {}).get("parameters") or {}
+            if step["tool_name"] == "search_web":
+                web_used.append(_lookup("search", params.get("query")))
+            else:
+                url = next((v for k, v in params.items() if "url" in k.lower()), None)
+                web_used.append(_lookup("open", url or params.get("task") or step["tool_name"]))
         if "result" in ev and isinstance(ev["result"], dict):
             final = ev["result"]
         elif ev.get("type") == "result":
@@ -243,7 +301,7 @@ def _gemini_parse(stdout, stderr, rc, model, effort):
                               output=u.get("output_tokens"), thinking=u.get("thinking_tokens"),
                               total=u.get("total_tokens")),
             "reported_model": reported, "reported_effort": m.group(1) if m else None,
-            "models_used": [], "limits": [], "cost_usd": None}
+            "models_used": [], "limits": [], "cost_usd": None, "web_used": web_used}
 
 
 _ADAPTERS = {
@@ -257,7 +315,8 @@ def run_one(provider: str, model: str, effort: str, system_prompt: str, message:
     result = {"provider": provider, "model": model, "effort": effort or "default", "ok": False,
               "text": "", "error": None, "tokens": _tokens(), "duration_s": None,
               "system_prompt_mode": None, "reported_model": None, "reported_effort": None,
-              "models_used": [], "limits": [], "cost_usd": None}
+              "models_used": [], "limits": [], "cost_usd": None,
+              "web_search": web_search_enabled(), "web_used": []}
     if provider not in _ADAPTERS:
         return {**result, "error": f"unknown provider {provider}"}
     if not _SAFE_MODEL.match(model or ""):
@@ -271,7 +330,8 @@ def run_one(provider: str, model: str, effort: str, system_prompt: str, message:
     build, parse = _ADAPTERS[provider]
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="llmc-", ignore_cleanup_errors=True) as workdir:
-        argv, stdin_text, sp_mode = build(bin_, model, effort, system_prompt, message, workdir)
+        argv, stdin_text, sp_mode = build(bin_, model, effort, system_prompt, message, workdir,
+                                          web=result["web_search"])
         result["system_prompt_mode"] = sp_mode
         try:
             p = subprocess.run(argv, cwd=workdir, env=clean_env(), capture_output=True, text=True,
